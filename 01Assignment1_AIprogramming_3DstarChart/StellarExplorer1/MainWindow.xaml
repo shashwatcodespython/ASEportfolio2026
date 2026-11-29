@@ -12,7 +12,14 @@
 
     <Grid Background="Black">
 
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="250"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Main 3D star chart -->
         <hv:HelixViewport3D x:Name="viewport"
+                            Grid.Column="0"
                             Background="Black">
 
             <hv:DefaultLights />
@@ -21,6 +28,7 @@
 
         <!-- Star filtering control -->
         <CheckBox x:Name="ShowAllStarsCheckBox"
+                  Grid.Column="0"
                   Content="Show all stars"
                   IsChecked="True"
                   Foreground="White"
@@ -28,6 +36,95 @@
                   Margin="15"
                   HorizontalAlignment="Left"
                   VerticalAlignment="Top" />
+
+        <!-- Nearest stars and navigation information panel -->
+        <Border Grid.Column="1"
+                Background="#181818"
+                BorderBrush="#555555"
+                BorderThickness="1"
+                Padding="12">
+
+            <StackPanel>
+
+                <!-- Nearest 10 stars heading -->
+                <TextBlock Text="Nearest 10 Stars"
+                           Foreground="White"
+                           FontSize="18"
+                           FontWeight="Bold"
+                           Margin="0,0,0,12"/>
+
+                <!-- Nearest 10 stars list -->
+                <ListBox x:Name="LocalStarsListBox"
+                         Background="#202020"
+                         Foreground="White"
+                         BorderBrush="#555555"
+                         BorderThickness="1"
+                         Height="300"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="4">
+
+                                <TextBlock Text="{Binding Name}"
+                                           Foreground="White"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"/>
+
+                                <TextBlock Text="{Binding Distance, StringFormat={}{0:F2} LY}"
+                                           Foreground="LightGray"
+                                           FontSize="11"/>
+
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+
+                </ListBox>
+
+                <!-- Navigation information heading -->
+                <TextBlock Text="Navigation Details"
+                           Foreground="White"
+                           FontSize="16"
+                           FontWeight="Bold"
+                           Margin="0,15,0,10"/>
+
+                <!-- Selected star name -->
+                <TextBlock Text="Selected Star"
+                           Foreground="Gray"
+                           FontSize="11"/>
+
+                <TextBlock x:Name="SelectedStarNameTextBlock"
+                           Text="No star selected"
+                           Foreground="White"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           TextWrapping="Wrap"
+                           Margin="0,2,0,10"/>
+
+                <!-- Distance -->
+                <TextBlock x:Name="DistanceTextBlock"
+                           Text="Distance: -- LY"
+                           Foreground="LightGray"
+                           FontSize="12"
+                           Margin="0,3"/>
+
+                <!-- Bearing -->
+                <TextBlock x:Name="BearingTextBlock"
+                           Text="Bearing: --°"
+                           Foreground="LightGray"
+                           FontSize="12"
+                           Margin="0,3"/>
+
+                <!-- Path -->
+                <TextBlock x:Name="PathTextBlock"
+                           Text="Path: --°"
+                           Foreground="LightGray"
+                           FontSize="12"
+                           Margin="0,3"/>
+
+            </StackPanel>
+
+        </Border>
 
     </Grid>
 </Window>
