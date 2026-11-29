@@ -1737,267 +1737,58 @@ Keyboard navigation was successfully added to the 3D star chart without introduc
 
 The initial AI responses proposed unverified HelixToolkit APIs and contained incorrect WPF camera code. By rejecting those suggestions and narrowing the task to standard WPF camera properties, I was able to develop a simpler implementation. This process helped me understand camera position, direction vectors, camera-relative movement and WPF keyboard event handling.
 
-## 1.12 Feature 3.1 – Initial 3D Camera Animation
+## 1.12 Feature 3.1 – Initial 3D Camera Animation Towards the Sun
 
-### Objective
+| **Item**           | **Details**                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| **Feature**        | Feature 3 – 3D Movement                                                                      |
+| **Task**           | Animate the initial 3D camera view towards the Sun (`Sol`)                                   |
+| **AI system**      | Llama 3.2 3B Instruct                                                                        |
+| **AI integration** | AI Studio extension in Visual Studio                                                         |
+| **Framework**      | WPF with .NET 10                                                                             |
+| **Library**        | HelixToolkit.Wpf 3.1.2                                                                       |
+| **File**           | `MainWindow.xaml.cs`                                                                          |
+| **Purpose**        | Smoothly move the initial camera towards the Sun while preserving normal camera interaction. |
 
-The objective of Feature 3.1 was to implement an initial camera animation in my `StellarExplorer1` WPF application.
+### 1.12.1 Initial request to correct the 3D geometry
 
-The application uses .NET 10, C# and HelixToolkit.Wpf 3.1.2. It loads approximately 2,000 stars from `bigstarchart.csv` and displays them in a `HelixViewport3D`.
+**Original AI Prompt**
 
-I wanted the application to display the complete star chart first and then smoothly animate the existing 3D camera towards the Sun, identified by the proper name `Sol`.
+```
+The latest implementation of AnimateCameraTowardsSun() is still incorrect. Please correct its 3D geometry and WPF types.
 
-The animation should take approximately 10 seconds and finish with the camera positioned approximately 3 coordinate units from the Sun, looking directly towards it.
-
-I used my local Llama 3.2 3B Instruct model through AI Studio in Visual Studio to help develop the feature.
-
----
-
-### 1.12.1 Initial implementation request
-
-**Prompt 1 – Planning the initial camera animation**
-
-I provided the AI with the existing project structure, relevant fields and methods, and the requirements for the animation.
-
-**Prompt:**
-
-```text
-I am developing a WPF application named StellarExplorer1 using .NET 10, C# and HelixToolkit.Wpf version 3.1.2.
-
-I want to implement Feature 3.1: Initial 3D camera animation.
-
-Existing implementation:
-- MainWindow.xaml contains a HelixViewport3D named `viewport`.
-- MainWindow.xaml.cs loads approximately 2,000 stars from bigstarchart.csv.
-- The stars are stored in `List<Star> _stars`.
-- The camera is stored in `PerspectiveCamera? _camera`.
-- `DisplayStars(true)` displays the stars and calls `viewport.ZoomExtents()` to establish the initial camera view.
-- The Sun is included in the catalogue with the proper name `Sol`.
-- The Sun's actual coordinates are X = 0.000005, Y = 0, Z = 0.
-- The camera is assigned in `MainWindow_Loaded`.
+My project uses WPF, .NET 10 and HelixToolkit.Wpf 3.1.2. It already has:
+- _camera, a PerspectiveCamera
+- _stars, a List<Star>
+- Star.X, Star.Y and Star.Z
+- using System.Windows.Media.Media3D;
+- using System.Windows.Media.Animation;
 
 Requirements:
-1. Initially display the complete star chart using the existing implementation.
-2. After the initial camera view has been established, find the Sun (`Sol`) in `_stars`.
-3. Smoothly animate the existing PerspectiveCamera towards the Sun.
-4. Finish approximately 3 coordinate units from the Sun, looking towards it.
-5. Preserve the existing star rendering, spectral colours, proper-name labels, checkbox filtering, mouse interactions and keyboard navigation.
-6. Do not change Star.cs or StarCollection.cs.
-7. Do not rewrite MainWindow.xaml or MainWindow.xaml.cs.
-8. Do not introduce additional NuGet packages.
-9. Use APIs compatible with .NET 10 and HelixToolkit.Wpf 3.1.2.
+1. Find the star named Sol in _stars.
+2. Use its complete 3D position: new Point3D(sun.X, sun.Y, sun.Z).
+3. Calculate the direction from the current camera position towards the Sun using WPF Vector3D.
+4. Normalize that direction, checking for a zero-length vector first.
+5. Calculate the final camera position exactly 3 coordinate units from the Sun, along the line between the current camera position and the Sun.
+6. Calculate the final LookDirection so that the camera points directly towards the Sun.
+7. Use Point3DAnimation for PerspectiveCamera.Position.
+8. Use Vector3DAnimation for PerspectiveCamera.LookDirection.
+9. Set each animation's From and To values explicitly.
+10. Start both animations for 10 seconds using _camera.BeginAnimation() and the correct dependency properties.
+11. Handle a null camera and a missing Sun safely.
 
-Please examine the requirements carefully.
+Important:
+- Use only WPF Point3D and Vector3D types.
+- Do not use Vector3, Vector3.Distance, or Vector3D as a camera position.
+- Do not calculate direction using only the X coordinate.
+- Do not invent methods or properties.
+- Do not modify other application methods.
+- Return the complete corrected method and briefly explain the geometry.
 
-First explain the proposed implementation and identify the exact fields, methods and existing code locations that need modification.
-
-Then provide only the necessary additions and modifications to MainWindow.xaml.cs, showing clearly where each change belongs.
-
-Do not invent HelixToolkit APIs. Prefer standard WPF and System.Windows.Media.Media3D APIs.
+Please check that the code is valid C# using standard WPF APIs.
 ```
 
-**Llama response:**
-
-The AI proposed using a `Timeline` to animate the camera and suggested modifying `DisplayStars()` to find the Sun.
-
-It also suggested using a `DoubleAnimation` and a `Storyboard` in `MainWindow_Loaded()`.
-
-However, the response introduced several elements that did not exist in my project, including `_starCollection`, `GetStarBySpectralClass`, `SpectClasses` and `StarColors`.
-
-It also provided an incomplete `RestoreCameraOrientation()` method.
-
-**Review and conclusion:**
-
-The proposed implementation did not match the actual application architecture. The existing `_stars` collection already contained the Sun, so there was no need to change `DisplayStars()` or introduce another star collection.
-
-The suggested animation also used an unsuitable animation type for the camera's 3D properties.
-
-I therefore refined the prompt to give the AI more precise information about the existing classes and methods.
-
----
-
-### 1.12.2 Refining the prompt to match the existing project
-
-**Prompt 2 – Restricting the implementation to existing project members**
-
-```text
-Continue working on the Feature 3.1 initial camera animation for my existing StellarExplorer1 WPF application.
-
-Your previous response contained incorrect classes, methods and variables that do not exist in my project. Do not repeat those mistakes.
-
-Existing project details:
-- .NET 10 and C#.
-- HelixToolkit.Wpf 3.1.2.
-- Existing PerspectiveCamera field: `_camera`.
-- Existing star collection: `List<Star> _stars`.
-- The Sun is identified by `Name == "Sol"`.
-- Star coordinates are stored in `Star.X`, `Star.Y` and `Star.Z`.
-- The existing `MainWindow_Loaded` method calls `LoadStars()` and assigns `_camera`.
-- `DisplayStars(true)` already calls `viewport.ZoomExtents()`.
-
-Task:
-Implement ONLY the initial camera animation.
-
-Requirements:
-1. Do not modify DisplayStars().
-2. Do not introduce `_starCollection`, `GetStarBySpectralClass`, `SpectClasses`, `StarColors` or any undefined variables.
-3. Find the Sun using the existing `_stars` collection and LINQ or a simple loop.
-4. Use the Sun's actual coordinates.
-5. Animate the existing camera smoothly from its current position towards a position approximately 3 coordinate units from the Sun.
-6. Ensure the camera looks towards the Sun after the animation.
-7. Preserve the existing camera navigation and all existing features.
-8. Do not modify Star.cs, StarCollection.cs or XAML.
-9. Use valid standard WPF animation APIs compatible with .NET 10.
-
-Please provide:
-- The necessary additional using statements.
-- Any required fields.
-- One clearly explained animation method.
-- The exact modification required in MainWindow_Loaded.
-- Complete code for each addition or modification.
-
-Keep the implementation small. Do not rewrite the entire application. Do not invent APIs or properties.
-```
-
-**Llama response:**
-
-The AI suggested adding:
-
-```csharp
-using System.Windows.Media.Animation;
-```
-
-It then produced the following animation method:
-
-```csharp
-private void AnimateCameraTowardsSun()
-{
-    double sunX = _stars.First(s => s.Name == "Sol").X;
-    Vector3 startPosition = _camera.Position;
-
-    var animation = new DoubleAnimation { TargetProperty = _camera.Position };
-    animation.To = new Vector3(sunX + 3, _camera.Position.Y, _camera.Position.Z);
-    animation.Duration = TimeSpan.FromSeconds(10);
-
-    Storyboard storyboard = new Storyboard();
-    storyboard.Children.Add(animation);
-    Storyboard.SetTarget(storyboard, _camera);
-    Storyboard.SetTargetProperty(storyboard, new PropertyPath(PerspectiveCamera.PositionProperty));
-    Storyboard.SetTargetProperty(storyboard, new PropertyPath(PerspectiveCamera.LookDirectionProperty));
-
-    storyboard.Begin();
-}
-```
-
-**Review and corrections:**
-
-This response still contained incorrect code:
-
-- `Vector3` is not the appropriate WPF 3D type. WPF uses `Point3D` and `Vector3D`.
-- `DoubleAnimation` cannot animate the complete `PerspectiveCamera.Position` property.
-- `First()` could throw an exception if `Sol` was not found.
-- The proposed `Storyboard` did not correctly associate the animations with their target properties.
-- The method did not correctly calculate the final camera position and viewing direction.
-
-I decided to specify the exact WPF animation types and dependency properties in the next prompt.
-
----
-
-### 1.12.3 Specifying the correct WPF animation types
-
-**Prompt 3 – Correcting the animation method**
-
-```text
-Please correct AnimateCameraTowardsSun().
-
-My existing project already imports:
-- System.Windows.Media.Media3D
-- System.Windows.Media.Animation
-- System.Windows.Threading
-
-I need a complete, compilable implementation.
-
-Requirements:
-
-1. Use Point3D for the camera's starting and final positions.
-2. Find Sol using FirstOrDefault().
-3. Handle a missing Sol and a null camera.
-4. Calculate the direction from the current camera position towards the Sun using Vector3D.
-5. Normalize that direction.
-6. Calculate a final camera position exactly 3 coordinate units away from the Sun, along the same viewing line.
-7. Calculate the final LookDirection so that the camera points directly towards the Sun.
-8. Use Point3DAnimation and Vector3DAnimation.
-9. Properly associate each animation with the existing PerspectiveCamera and its corresponding dependency property.
-10. Start both animations simultaneously.
-11. Ensure the animation begins from the camera's existing position and viewing direction.
-12. Use valid standard WPF APIs compatible with .NET 10.
-
-You may use Storyboard with correctly assigned targets and property paths, or PerspectiveCamera.BeginAnimation() if that is simpler.
-
-Do not use Vector3, undefined methods, nonexistent properties or invented HelixToolkit APIs.
-
-Provide the complete method and explain where it should be called after viewport.ZoomExtents() has established the initial camera view.
-
-Do not rewrite my existing application.
-```
-
-**Llama response:**
-
-The AI suggested using `Point3DAnimation` and `Vector3DAnimation`, but its implementation was still incorrect.
-
-It introduced an invalid `Vector3` variable and did not calculate the camera position correctly.
-
-The response also did not provide a reliable way of associating and starting both animations.
-
-**Review and conclusion:**
-
-The use of `Point3DAnimation` and `Vector3DAnimation` was appropriate, but the rest of the implementation required further correction.
-
-I continued refining the request rather than copying code that would not compile.
-
----
-
-### 1.12.4 Correcting the 3D direction calculations
-
-**Prompt 4 – Requiring a complete and mathematically correct implementation**
-
-```text
-Please correct my latest AnimateCameraTowardsSun() implementation.
-
-My existing project already imports:
-- System.Windows.Media.Media3D
-- System.Windows.Media.Animation
-- System.Windows.Threading
-
-I need a complete, compilable implementation.
-
-Requirements:
-
-1. Use Point3D for the camera's starting and final positions.
-2. Find Sol using FirstOrDefault().
-3. Handle a missing Sol and a null camera.
-4. Calculate the direction from the current camera position towards the Sun using Vector3D.
-5. Normalize that direction.
-6. Calculate a final camera position exactly 3 coordinate units away from the Sun, along the same viewing line.
-7. Calculate the final LookDirection so that the camera points directly towards the Sun.
-8. Use Point3DAnimation and Vector3DAnimation.
-9. Properly associate each animation with the existing PerspectiveCamera and its corresponding dependency property.
-10. Start both animations simultaneously.
-11. Ensure the animation begins from the camera's existing position and viewing direction.
-12. Use valid standard WPF APIs compatible with .NET 10.
-
-You may use Storyboard with correctly assigned targets and property paths, or PerspectiveCamera.BeginAnimation() if that is simpler.
-
-Do not use Vector3, undefined methods, nonexistent properties or invented HelixToolkit APIs.
-
-Provide the complete method and explain where it should be called after viewport.ZoomExtents() has established the initial camera view.
-
-Do not rewrite my existing application.
-```
-
-**Llama response:**
-
-The AI suggested calculating the direction using the camera position and the Sun's coordinates, but it produced an incorrect implementation:
+**Complete AI Response – Generated Code**
 
 ```csharp
 private void AnimateCameraTowardsSun()
@@ -2011,75 +1802,422 @@ private void AnimateCameraTowardsSun()
         return;
     }
 
-    Vector3D currentDirection = _camera.Position - new Vector3D(sun.X, 0, 0);
-    Vector3D directionToSun = sun.X > _camera.Position.X ? new Vector3D(-1, 0, 0) : new Vector3D(1, 0, 0);
+    Vector3D currentPositionVector = new Vector3D(_camera.Position.X, _camera.Position.Y, _camera.Position.Z);
+    Vector3D directionToSun = new Vector3D(sun.X - currentPositionVector.X, sun.Y - currentPositionVector.Y, sun.Z - currentPositionVector.Z);
 
-    if (sun.X > _camera.Position.X)
-        currentDirection = -currentDirection;
-    else
-        directionToSun = -directionToSun;
+    if (directionToSun.Length > 0)
+        directionToSun.Normalize();
 
-    currentDirection.Normalize();
-    directionToSun.Normalize();
+    Vector3D finalPosition = new Point3D(_camera.Position.X + 3 * directionToSun.X, _camera.Position.Y + 3 * directionToSun.Y, _camera.Position.Z + 3 * directionToSun.Z);
+    Vector3D finalLookDirectionVector = directionToSun;
 
-    Vector3D finalPosition = _camera.Position + 3 * directionToSun;
-    Vector3D finalLookDirection = new Vector3D(sun.X, sun.Y, sun.Z) / (double)Vector3.Distance(_camera.Position, new Vector3D(sun.X, sun.Y, sun.Z));
+    if (sun.X < _camera.Position.X)
+        finalLookDirectionVector *= -1;
 
-    if (sun.X > _camera.Position.X)
-        finalLookDirection *= -1;
-    else
-        finalLookDirection *= -1;
-
-    _camera.BeginAnimation(PerspectiveCamera.PositionProperty, new Point3DAnimation { To = new Point3D(finalPosition), Duration = TimeSpan.FromSeconds(10) });
-    _camera.BeginAnimation(PerspectiveCamera.LookDirectionProperty, new Vector3DAnimation { To = finalLookDirection, Duration = TimeSpan.FromSeconds(10) });
+    _camera.BeginAnimation(PerspectiveCamera.PositionProperty, new Point3DAnimation { From = _camera.Position, To = finalPosition });
+    _camera.BeginAnimation(PerspectiveCamera.LookDirectionProperty, new Vector3DAnimation { From = currentPositionVector, To = finalLookDirectionVector });
 }
 ```
 
-**Problems identified:**
+**Developer Review and Identified Problems**
 
-This was another example of the AI producing code that looked plausible but was not correct.
+The response still mixed points and vectors. `finalPosition` was declared as `Vector3D` even though a camera position must be a `Point3D`, and it attempted to assign a `Point3D` to that vector variable. It also moved three units in the direction from the camera rather than placing the camera three units from the Sun. The `LookDirection` animation began from a position vector rather than the camera's current viewing direction. The X-coordinate comparison was not a valid way to determine the required 3D direction. The response also did not set the requested animation durations.
 
-1. It used `Vector3.Distance`, which was not appropriate for the WPF 3D types used in the project.
-2. It attempted to construct a `Vector3D` from the Sun's coordinates without correctly calculating the vector from the camera to the Sun.
-3. It used an incorrect direction calculation based only on the X coordinate.
-4. It assigned a `Vector3D` to a camera position that requires a `Point3D`.
-5. It included unnecessary and contradictory direction reversals.
-6. It did not correctly calculate the final position along the original camera-to-Sun viewing line.
+**Developer Decision**
 
-The method therefore needed further review and correction before it could be used.
+I narrowed the geometry to the line joining the camera and the Sun. The final position needed to be calculated from the Sun's position by moving three units back along the normalized direction from the camera towards the Sun.
 
----
+### 1.12.2 Specifying the exact mathematical approach
 
-### 1.12.5 Final code review and correction
+**Follow-up AI Prompt**
 
-After reviewing the repeated incorrect suggestions, I used the existing project structure and standard WPF 3D types to arrive at a working implementation.
+```
+Please correct the latest AnimateCameraTowardsSun() method. There are still errors in the final camera position, data types and LookDirection animation.
 
-The final method uses:
+Use this exact mathematical approach:
+1. Create a Point3D sunPosition using the Sun's actual X, Y and Z coordinates.
+2. Calculate Vector3D directionToSun = sunPosition - _camera.Position.
+3. Check that directionToSun.Length is greater than a small epsilon (for example, 0.000001), then normalize it.
+4. Calculate Point3D finalPosition = sunPosition - directionToSun * 3.0.
+5. Calculate Vector3D finalLookDirection = sunPosition - finalPosition.
 
-- `FirstOrDefault()` to locate Sol safely.
-- `Point3D` to represent the Sun and camera positions.
-- `Vector3D` to calculate and normalise the direction towards the Sun.
-- `Point3DAnimation` to animate the camera position.
-- `Vector3DAnimation` to animate the camera viewing direction.
-- `PerspectiveCamera.BeginAnimation()` to animate both dependency properties simultaneously.
+Animation requirements:
+- Use Point3DAnimation for PositionProperty.
+- Use Vector3DAnimation for LookDirectionProperty.
+- Set From to the camera's current Position and current LookDirection, respectively.
+- Set To to finalPosition and finalLookDirection, respectively.
+- Set Duration to TimeSpan.FromSeconds(10) for both animations.
+- Start both using _camera.BeginAnimation() with the correct dependency properties.
 
-The initial camera position and look direction are saved before the animation starts.
+Also:
+- Handle a null camera and missing Sol.
+- Find Sol using FirstOrDefault().
+- Use only standard WPF Point3D and Vector3D types.
+- Do not use Vector3, Vector3.Distance, or Vector3D for a camera position.
+- Do not use X-coordinate comparisons or reverse direction signs.
+- Return the complete method and explain any required using directives.
+- Do not modify any other application code.
 
-The final camera position is calculated by moving three coordinate units back from the Sun along the original camera-to-Sun direction.
+Check that the returned C# code is compilable with .NET 10 WPF.
+```
 
-The final look direction is calculated from the final camera position towards the Sun.
+**Complete AI Response – Generated Code**
 
-#### A further problem discovered during testing
+```csharp
+private void AnimateCameraTowardsSun()
+{
+    if (_camera == null)
+        return;
 
-The first working animation successfully moved the camera towards Sol over approximately 10 seconds. However, I discovered that mouse-wheel zoom no longer worked after the animation finished.
+    var sun = _stars.FirstOrDefault(s => s.Name == "Sol");
+    if (sun == null || sun.X == 0 || sun.Y == 0 || sun.Z == 0)
+    {
+        return;
+    }
 
-This showed that the animation needed to release control of the animated camera properties after completion.
+    Point3D sunPosition = new Point3D(sun.X, sun.Y, sun.Z);
+    Vector3D directionToSun = sunPosition - _camera.Position;
 
-I investigated this further and revised the method to use `FillBehavior.Stop`.
+    if (directionToSun.Length > 0.000001)
+        directionToSun.Normalize();
 
-The underlying camera properties are first assigned their final values. The animations then run from the original values to those final values. When the animations finish, `FillBehavior.Stop` allows the camera to use the underlying final values instead of retaining the animation's completed value.
+    Point3D finalPosition = sunPosition - directionToSun * 3.0;
+    Vector3D finalLookDirection = sunPosition - finalPosition;
 
-#### Final tested implementation
+    _camera.BeginAnimation(PerspectiveCamera.PositionProperty, new Point3DAnimation
+    {
+        From = _camera.Position,
+        To = finalPosition,
+        Duration = TimeSpan.FromSeconds(10)
+    });
+
+    _camera.BeginAnimation(PerspectiveCamera.LookDirectionProperty, new Vector3DAnimation
+    {
+        From = directionToSun,
+        To = finalLookDirection,
+        Duration = TimeSpan.FromSeconds(10)
+    });
+}
+```
+
+**Developer Review and Identified Problems**
+
+This version improved the geometry and used the correct animation classes, but it incorrectly rejected Sol whenever any coordinate was zero. In the actual CSV data, Sol legitimately has `Y = 0` and `Z = 0`. It also used `directionToSun` as the starting value for the LookDirection animation instead of the camera's actual current `LookDirection`. Finally, it did not return when the direction vector was too small; it simply skipped normalization and continued with an invalid direction.
+
+### 1.12.3 Correcting the Sun check, animation starting value and zero-length handling
+
+**Follow-up AI Prompts**
+
+The next prompts requested these incremental corrections, without changing unrelated code:
+
+- Replace `if (sun == null || sun.X == 0 || sun.Y == 0 || sun.Z == 0)` with `if (sun == null)` because zero is a valid coordinate for Sol.
+- Change the LookDirection animation's `From` value from `directionToSun` to `_camera.LookDirection`.
+- Replace the conditional normalization with an early return when `directionToSun.Length <= 0.000001`, followed by `directionToSun.Normalize()`.
+
+**AI Response – Final corrected geometry method at this stage**
+
+```csharp
+private void AnimateCameraTowardsSun()
+{
+    if (_camera == null)
+        return;
+
+    var sun = _stars.FirstOrDefault(s => s.Name == "Sol");
+    if (sun == null)
+    {
+        return;
+    }
+
+    Point3D sunPosition = new Point3D(sun.X, sun.Y, sun.Z);
+    Vector3D directionToSun = sunPosition - _camera.Position;
+
+    if (directionToSun.Length <= 0.000001)
+        return;
+
+    directionToSun.Normalize();
+
+    Point3D finalPosition = sunPosition - directionToSun * 3.0;
+    Vector3D finalLookDirection = sunPosition - finalPosition;
+
+    _camera.BeginAnimation(PerspectiveCamera.PositionProperty, new Point3DAnimation
+    {
+        From = _camera.Position,
+        To = finalPosition,
+        Duration = TimeSpan.FromSeconds(10)
+    });
+
+    _camera.BeginAnimation(PerspectiveCamera.LookDirectionProperty, new Vector3DAnimation
+    {
+        From = _camera.LookDirection,
+        To = finalLookDirection,
+        Duration = TimeSpan.FromSeconds(10)
+    });
+}
+```
+
+**Developer Review**
+
+This version used the intended WPF point/vector types, calculated the final camera position three units from Sol, aimed the camera at Sol and returned safely if the camera was already at or extremely close to the Sun. It also used the camera's current viewing direction as the animation's starting value.
+
+### 1.12.4 Integrating the animation into the existing startup sequence
+
+**Original AI Prompt**
+
+```
+I am developing a WPF application named StellarExplorer1 using .NET 10 and HelixToolkit.Wpf 3.1.2.
+
+I want to integrate AnimateCameraTowardsSun() into my existing MainWindow_Loaded() method.
+
+Important existing behaviour:
+- LoadStars() loads the CSV star catalogue.
+- LoadStars() calls DisplayStars(true).
+- DisplayStars(true) displays the stars and calls viewport.ZoomExtents().
+- The camera is assigned after LoadStars() finishes.
+- AnimateCameraTowardsSun() animates towards Sol over 10 seconds.
+
+Preserve LoadStars(), DisplayStars() and all other working functionality. Do not change MainWindow.xaml, Star.cs or StarCollection.cs. Assign the PerspectiveCamera safely and schedule the animation only after the Loaded event and viewport layout have had an opportunity to complete. Avoid animation if the catalogue failed to load or the camera is null, and do not start it more than once.
+
+Provide the revised MainWindow_Loaded(), any genuinely required field or using directive, explain execution order and state where AnimateCameraTowardsSun() belongs. Do not rewrite the application.
+```
+
+**Complete AI Response – First startup proposal**
+
+The response proposed calling `DisplayStars(true)` and `viewport.ZoomExtents()` again inside a dispatcher callback, and also checked `viewport.IsFrozen`. This duplicated work already performed by `LoadStars()` and `DisplayStars(true)`, and `IsFrozen` was not required for this purpose. The proposal therefore did not preserve the existing startup sequence as requested.
+
+**Follow-up AI Prompt – Preserve the existing startup structure**
+
+```
+Your previous MainWindow_Loaded() implementation introduced unnecessary duplicate calls.
+
+My actual structure is:
+- MainWindow_Loaded() calls LoadStars().
+- LoadStars() already calls DisplayStars(true).
+- DisplayStars(true) already calls viewport.ZoomExtents().
+
+Keep LoadStars() as the first operation, assign _camera after it returns, show the existing camera error and return if _camera is null, and schedule AnimateCameraTowardsSun() using Dispatcher.BeginInvoke after the Loaded event/layout. Do not call DisplayStars() or ZoomExtents() again. Do not use viewport.IsFrozen. Prevent multiple animation starts using a class-level Boolean field if genuinely needed. Preserve catalogue loading and error handling. Return only the method and necessary field.
+```
+
+**AI Response – Intermediate startup versions and review**
+
+Several intermediate responses still contained errors:
+
+- One declared a local `isAnimationStarted` variable but then used `_isAnimationStarted` inconsistently.
+- Another added a second, unrelated camera animation along the X axis after calling `AnimateCameraTowardsSun()`.
+- Another declared the class-level field inside the method, which is invalid C#.
+- One made the field `static`, contrary to the requested per-window instance field.
+- One scheduled the callback but did not actually set the duplicate-start field when the callback began.
+- One used `DispatcherPriority.Load`, which was not the requested named priority.
+
+These responses were rejected because the startup method was intended only to schedule the existing animation method, not to contain camera geometry or create another animation.
+
+**Final Follow-up AI Prompt**
+
+```
+Please make the final corrections to MainWindow_Loaded().
+
+Use DispatcherPriority.Loaded. Declare the class-level field as:
+private bool _isAnimationStarted = false;
+Do not make it static.
+
+Inside the Dispatcher.BeginInvoke callback:
+- If _isAnimationStarted is already true, return.
+- Otherwise set it to true.
+- Then call AnimateCameraTowardsSun() exactly once.
+
+Keep the existing checks for _camera == null and !_isCatalogueLoaded. Do not add other camera animations, call DisplayStars() or ZoomExtents() again, or change AnimateCameraTowardsSun() or any other method.
+
+Return the complete method and class-level field only, using valid WPF .NET 10 APIs.
+```
+
+**Complete AI Response – Final startup code**
+
+Class-level field (outside all methods):
+
+```csharp
+private bool _isAnimationStarted = false;
+```
+
+Revised `MainWindow_Loaded()`:
+
+```csharp
+private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+{
+    LoadStars();
+    _camera = viewport.Camera as PerspectiveCamera;
+
+    if (_camera == null)
+    {
+        MessageBox.Show("The 3D viewport does not have a PerspectiveCamera.",
+            "Camera Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        return;
+    }
+
+    if (!_isCatalogueLoaded)
+    {
+        return;
+    }
+
+    Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+    {
+        if (_isAnimationStarted)
+            return;
+
+        _isAnimationStarted = true;
+        AnimateCameraTowardsSun();
+    }));
+}
+```
+
+**Developer Review**
+
+This version matched the existing application structure. `LoadStars()` remained the first operation and retained responsibility for loading the catalogue, displaying the stars and calling `ZoomExtents()`. The camera was obtained after loading. The null-camera and catalogue-success checks prevented an invalid animation request. The dispatcher callback used `DispatcherPriority.Loaded`, and the class-level Boolean prevented a repeated start. The callback called the existing animation method exactly once and did not contain a second animation.
+
+The required imports for the animation implementation were:
+
+```csharp
+using System.Linq;
+using System.Windows.Media.Animation;
+```
+
+### 1.12.5 Reviewing incorrect generated animation classes and correcting WPF types
+
+During subsequent iterations, I supplied the actual `Star` class structure to the AI assistant. The class has `X`, `Y`, `Z` and `Name`; it does not have a `Position` property.
+
+**Follow-up AI Prompt**
+
+```
+Please correct ONLY AnimateCameraTowardsSun(). My actual Star class has star.X, star.Y, star.Z and star.Name. It does NOT have a Position property.
+
+Find Sol using _stars.FirstOrDefault(s => s.Name == "Sol"). Create Point3D sunPosition from sun.X, sun.Y and sun.Z. Calculate Vector3D directionToSun = sunPosition - _camera.Position. Return if its length is <= 0.000001, then normalize it. Calculate finalPosition = sunPosition - directionToSun * 3.0 and finalLookDirection = sunPosition - finalPosition.
+
+Use Point3DAnimation for PositionProperty and Vector3DAnimation for LookDirectionProperty. Use the camera's current Position and LookDirection as the From values, finalPosition and finalLookDirection as the To values, and TimeSpan.FromSeconds(10) for both durations. Use BeginAnimation() with the correct dependency properties.
+
+Do not use sun.Position, Point3DAngleAnimation, Vector3DAngleAnimation or Vector3. Do not change MainWindow_Loaded() or any other method/file. Return the complete method only and check standard WPF .NET 10 APIs.
+```
+
+**Complete AI Response – Incorrect generated method**
+
+The assistant initially returned code using `DoubleAnimation` for both camera properties. A follow-up request correctly pointed out that these animations target scalar values and are not suitable for `Point3D` and `Vector3D` dependency properties.
+
+**Follow-up AI Prompt – Correct only the animation objects**
+
+```
+In your previous method, the calculations are correct. However, you used the wrong animation classes.
+
+For PerspectiveCamera.PositionProperty, use Point3DAnimation. For PerspectiveCamera.LookDirectionProperty, use Vector3DAnimation. Keep the existing From, To and Duration values unchanged. Do not change calculations, variable names or conditions, and do not modify any other method or file. Return the complete method only.
+```
+
+**AI Response – Correct animation object types**
+
+The assistant changed the animation objects to `Point3DAnimation` and `Vector3DAnimation`, but accidentally changed the method name to `AnimateCameraTowardsSol()`. I explicitly requested that the method name be restored to `AnimateCameraTowardsSun()` without any other change. The assistant then returned the original method name.
+
+**Developer Review and Identified Problems**
+
+The iterations exposed several recurring generated-code errors: use of a nonexistent `Star.Position` property, incorrect `DoubleAnimation` types, invented HelixToolkit-style angle animation types, unnecessary method renaming and incorrect direction calculations. These were checked against the actual project model and standard WPF types before accepting a version.
+
+### 1.12.6 Correcting the Vector3D normalization call
+
+**Original AI Prompt**
+
+```
+In my WPF .NET 10 application, I received this compiler error:
+"No overload for method 'Normalize' takes 1 arguments"
+
+The problematic line is:
+directionToSun = Vector3D.Normalize(directionToSun);
+
+Please correct this line using the standard WPF System.Windows.Media.Media3D.Vector3D API. Use the correct instance method for normalizing a Vector3D. Do not change any other calculations or logic. Return the corrected line only and briefly explain why it fixes the compiler error.
+```
+
+**AI Response – First correction**
+
+```csharp
+directionToSun = new Vector3D(
+    directionToSun.X / directionToSun.Length,
+    directionToSun.Y / directionToSun.Length,
+    directionToSun.Z / directionToSun.Length);
+```
+
+The explanation incorrectly claimed that WPF `Vector3D` did not provide an instance `Normalize()` method.
+
+**Follow-up AI Prompt**
+
+```
+Your previous explanation was incorrect. The WPF System.Windows.Media.Media3D.Vector3D structure provides an instance method named Normalize(). Please confirm that this is the correct standard WPF syntax:
+
+directionToSun.Normalize();
+
+Explain why this is correct. Do not change any other code.
+```
+
+**AI Response – Corrected line**
+
+```csharp
+directionToSun.Normalize();
+```
+
+The assistant then correctly explained that `Normalize()` is an instance method that changes the vector's length to one. The final method checks the vector length before calling it, preventing normalization of a zero or extremely small vector.
+
+### 1.12.7 Investigating mouse-wheel zoom after the animation
+
+After the first camera animation worked, I tested the other camera controls. The camera moved smoothly towards Sol over approximately ten seconds and Sol remained near the centre of the view. However, mouse-wheel zoom in and out stopped working after the animation.
+
+**Original AI Prompt – Investigate the likely cause**
+
+```
+My WPF .NET 10 application uses HelixToolkit.Wpf 3.1.2.
+
+I implemented a 10-second camera animation using PerspectiveCamera.PositionProperty with Point3DAnimation and PerspectiveCamera.LookDirectionProperty with Vector3DAnimation, started with _camera.BeginAnimation(). The animation works correctly, but after it finishes, mouse-wheel zoom no longer works.
+
+Please investigate the likely cause. Consider WPF animation FillBehavior.HoldEnd and how active animation clocks affect dependency properties that HelixToolkit may need to modify.
+
+Explain why zoom might stop, recommend a solution that preserves the final camera position and LookDirection, and ensure both camera properties become available for normal modification after the animation completes. Preserve the 10-second animation. Do not modify code yet.
+```
+
+**AI Response – Initial explanation and incorrect recommendation**
+
+The assistant identified animation clocks as a possible cause but incorrectly recommended `FillBehavior.HoldEnd`, claiming that it would allow the properties to revert to their pre-animation values. In WPF, `HoldEnd` keeps the animation's final value applied after the animation completes; it does not release the dependency property for ordinary changes. This recommendation was rejected.
+
+**Follow-up AI Prompt – Alternative using FillBehavior.Stop**
+
+```
+Your previous recommendation to use FillBehavior.HoldEnd is incorrect. In WPF, HoldEnd keeps the animation's final value applied after the animation completes. This can prevent HelixToolkit from modifying the animated dependency properties normally.
+
+Please investigate this alternative:
+1. Calculate the final camera Position and LookDirection.
+2. Set the underlying camera Position and LookDirection values to those final values before starting the animations.
+3. Animate from the original camera values towards the final values.
+4. Set FillBehavior.Stop on both Point3DAnimation and Vector3DAnimation.
+
+Explain whether this preserves the smooth 10-second animation, leaves the camera at the intended final position and orientation, allows HelixToolkit to modify Position and LookDirection after the animations finish, and restores mouse-wheel zoom. Use standard WPF .NET 10 APIs. Do not modify code yet.
+```
+
+**AI Response – Revised technical explanation**
+
+The assistant agreed with the alternative approach: save the original values, set the base camera properties to the final values, then animate from the original values to the final values using `FillBehavior.Stop`. The intended result is that the animation provides the visible transition, while the underlying dependency-property values already contain the final camera state. When the animation clock stops contributing its animated value, the base values remain the final values and the properties can be modified normally again.
+
+### 1.12.8 Applying the final camera animation solution
+
+**Follow-up AI Prompt**
+
+```
+Please revise my existing AnimateCameraTowardsSun() method to implement the approved WPF animation solution.
+
+1. Preserve the existing null checks and Sol lookup.
+2. Calculate sunPosition and directionToSun as currently implemented.
+3. Normalize directionToSun using directionToSun.Normalize().
+4. Calculate finalPosition and finalLookDirection as currently implemented.
+5. Before changing the camera properties, save their original values as Point3D originalPosition and Vector3D originalLookDirection.
+6. Set _camera.Position = finalPosition and _camera.LookDirection = finalLookDirection.
+7. Create a Point3DAnimation with From = originalPosition, To = finalPosition, Duration = TimeSpan.FromSeconds(10), and FillBehavior = FillBehavior.Stop.
+8. Create a Vector3DAnimation with From = originalLookDirection, To = finalLookDirection, Duration = TimeSpan.FromSeconds(10), and FillBehavior = FillBehavior.Stop.
+9. Start both animations using the correct PerspectiveCamera dependency properties and BeginAnimation().
+10. Do not modify any other method or file.
+
+Use standard WPF .NET 10 APIs. Return the complete AnimateCameraTowardsSun() method only.
+```
+
+**AI Response – Revised method**
 
 ```csharp
 private void AnimateCameraTowardsSun()
@@ -2093,7 +2231,6 @@ private void AnimateCameraTowardsSun()
         return;
 
     Point3D sunPosition = new Point3D(sun.X, sun.Y, sun.Z);
-
     Vector3D directionToSun = new Vector3D(
         sunPosition.X - _camera.Position.X,
         sunPosition.Y - _camera.Position.Y,
@@ -2104,9 +2241,7 @@ private void AnimateCameraTowardsSun()
 
     directionToSun.Normalize();
 
-    Point3D finalPosition =
-        sunPosition - directionToSun * 3.0;
-
+    Point3D finalPosition = sunPosition - directionToSun * 3.0;
     Vector3D finalLookDirection = new Vector3D(
         sunPosition.X - finalPosition.X,
         sunPosition.Y - finalPosition.Y,
@@ -2118,87 +2253,66 @@ private void AnimateCameraTowardsSun()
     _camera.Position = finalPosition;
     _camera.LookDirection = finalLookDirection;
 
-    _camera.BeginAnimation(
-        PerspectiveCamera.PositionProperty,
-        new Point3DAnimation
-        {
-            From = originalPosition,
-            To = finalPosition,
-            Duration = TimeSpan.FromSeconds(10),
-            FillBehavior = FillBehavior.Stop
-        });
+    _camera.BeginAnimation(PerspectiveCamera.PositionProperty, new Point3DAnimation
+    {
+        From = originalPosition,
+        To = finalPosition,
+        Duration = TimeSpan.FromSeconds(10),
+        FillBehavior = FillBehavior.Stop
+    });
 
-    _camera.BeginAnimation(
-        PerspectiveCamera.LookDirectionProperty,
-        new Vector3DAnimation
-        {
-            From = originalLookDirection,
-            To = finalLookDirection,
-            Duration = TimeSpan.FromSeconds(10),
-            FillBehavior = FillBehavior.Stop
-        });
+    _camera.BeginAnimation(PerspectiveCamera.LookDirectionProperty, new Vector3DAnimation
+    {
+        From = originalLookDirection,
+        To = finalLookDirection,
+        Duration = TimeSpan.FromSeconds(10),
+        FillBehavior = FillBehavior.Stop
+    });
 }
 ```
 
-### 1.12.6 Integrating the animation into the application
+**Developer Review**
 
-The animation was called from `MainWindow_Loaded()` after loading the star catalogue and assigning the existing `PerspectiveCamera`.
+The method preserved the null-camera and missing-Sol checks, used the actual `Star.X`, `Star.Y` and `Star.Z` properties, checked the direction length before normalizing, and calculated the final position and look direction using WPF `Point3D` and `Vector3D`. It saved the original camera values before assigning the final base values. Both animations used the matching WPF animation type and dependency property, with a ten-second duration and `FillBehavior.Stop`.
 
-To ensure that the viewport had time to complete its initial layout and establish its camera view using `viewport.ZoomExtents()`, I used `Dispatcher.BeginInvoke()` with `DispatcherPriority.Loaded`.
+The key detail is the order of operations: the underlying camera properties are set to their final values before the animations begin. The animations then temporarily provide the interpolated values. With `FillBehavior.Stop`, the animated values stop contributing when the timeline completes, exposing the already-set final base values.
 
-I also added a Boolean field named `_isAnimationStarted` to prevent the initial animation from starting more than once.
+### 1.12.9 Integrating and testing Feature 3.1
 
-The existing star rendering and navigation methods were retained. No changes were made to `Star.cs`, `StarCollection.cs` or the XAML for this feature.
-
-The following namespaces were used:
+The animation method was placed inside the existing `MainWindow` class in `MainWindow.xaml.cs`, alongside the other private methods such as `LoadStars()` and `DisplayStars()`. It was not placed inside another method. The existing imports required for this implementation were:
 
 ```csharp
 using System.Linq;
 using System.Windows.Media.Animation;
 ```
 
-### 1.12.7 Build and runtime testing
+The class-level start guard was kept with the other fields:
 
-After applying the final changes, I built the application in Visual Studio.
+```csharp
+private bool _isAnimationStarted = false;
+```
 
-**Build output:**
+The final startup sequence remained responsible only for loading the catalogue, obtaining the camera, checking that the catalogue and camera were available, and scheduling the existing animation once. `LoadStars()` continued to call `DisplayStars(true)`, and `DisplayStars(true)` continued to call `viewport.ZoomExtents()`. Neither operation was duplicated in `MainWindow_Loaded()`.
 
-```text
+**Build and Runtime Testing**
+
+The final implementation built successfully in Visual Studio. The application opened, displayed the star chart, and smoothly animated the camera towards Sol over approximately ten seconds. The camera finished approximately three coordinate units from Sol and looked directly towards it. Sol remained near the centre of the view. After the animation completed, mouse-wheel zoom in and zoom out both worked again.
+
+The successful build output was:
+
+```
 Build started at 9:22 PM...
 ========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
 ========== Build completed at 9:22 PM and took 00.524 seconds ==========
 ```
 
-The build completed successfully.
+**Outcome**
 
-I then ran the application using F5 and tested the camera animation and existing controls.
+Feature 3.1 was implemented and tested. The initial view now animates smoothly towards the Sun while retaining the existing star chart and allowing mouse-wheel zoom to work after the animation.
 
-| Test | Result |
-|---|---|
-| Application builds successfully | Passed |
-| Complete star chart displays initially | Passed |
-| Camera animates smoothly towards Sol | Passed |
-| Animation finishes after approximately 10 seconds | Passed |
-| Sol remains near the centre of the view | Passed |
-| Mouse-wheel zoom works after animation | Passed |
-| Mouse-wheel zoom works in both directions | Passed |
+**Reflection**
 
-### 1.12.8 Reflection and learning
-
-This feature demonstrated that AI-generated code must be reviewed carefully, particularly when working with a specific framework and existing application architecture.
-
-The local Llama model repeatedly suggested properties, classes and methods that were either unavailable or unsuitable for my project. Examples included `Vector3`, `DoubleAnimation` for 3D camera properties, and references to classes that did not exist in my application.
-
-By refining the prompts and checking the generated code against the actual project, I was able to identify these problems and correct the implementation.
-
-The mouse-wheel zoom issue was particularly useful because the initial implementation compiled and the animation appeared to work, but a separate runtime test exposed a problem after the animation finished.
-
-The final correction using `FillBehavior.Stop` restored mouse-wheel zoom functionality.
-
-This reinforced an important lesson: AI can accelerate development, but the programmer must understand the generated code, check it against the existing application and test the finished implementation.
-
-**Feature 3.1 result:** The initial camera animation towards the Sun has been implemented, built successfully and tested at runtime while preserving mouse-wheel zoom functionality.
-
+This task involved several rounds of prompt refinement and code review. The AI assistant repeatedly generated incorrect geometry, used nonexistent model properties, selected incompatible animation classes, and introduced unnecessary changes into the startup method. I compared the generated suggestions with the actual `Star` model and standard WPF APIs, corrected the point/vector calculations, and kept the startup method limited to scheduling the existing animation. Testing also revealed that the animation affected later mouse-wheel zoom. Investigating WPF animation clock behaviour led to the `FillBehavior.Stop` solution, with the camera's base values set to the final position and direction before the animation began. This process helped me understand 3D vector geometry, WPF dependency-property animations, dispatcher priorities, animation fill behaviour and the importance of testing the interaction between new features and existing controls.
 
 
 ---
