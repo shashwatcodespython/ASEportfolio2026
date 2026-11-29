@@ -2649,3 +2649,281 @@ Using ChatGPT incrementally helped keep each change focused and made it easier t
 
 
 ---
+
+## 1.14 Feature 3.3 – Nearest-Star Navigation and Controlled Zoom
+
+| **Item** | **Details** |
+|---|---|
+| **Feature** | Feature 3 – 3D Movement |
+| **Task** | Identify nearby stars, display a selectable list, animate the camera towards a selected star and prevent excessive zoom-in |
+| **AI assistant** | ChatGPT (GPT-6) |
+| **Framework** | WPF with .NET 10 |
+| **Library** | HelixToolkit.Wpf 3.1.2 |
+| **Main file** | `MainWindow.xaml.cs` |
+| **Purpose** | Allow the user to navigate to nearby stars and keep the selected target in view while zooming. |
+
+### 1.14.1 Identifying the ten nearest stars to Sol
+
+**AI Prompt**
+
+```text
+I am continuing Feature 3 – 3D Movement in my existing StellarExplorer1 WPF application.
+
+Help me identify the ten nearest stars to Sol using the existing Star objects and their Distance property. Exclude Sol, invalid coordinates and invalid or non-positive distances. Sort the remaining stars by Distance and take the first ten. Keep the implementation in MainWindow.xaml.cs and do not change the Star or StarCollection models.
+```
+
+**AI Response – Implementation**
+
+ChatGPT recommended adding a `List<Star>` field and a method that filters and sorts the already-loaded star collection:
+
+```csharp
+// Stores the 10 nearest stars to Sol.
+private List<Star> _localStars = new List<Star>();
+
+// Identifies the 10 nearest stars to Sol.
+private void LoadLocalStars()
+{
+    _localStars = _stars
+        .Where(star =>
+            !string.Equals(
+                star.Name,
+                "Sol",
+                StringComparison.OrdinalIgnoreCase) &&
+            HasValidCoordinates(star) &&
+            double.IsFinite(star.Distance) &&
+            star.Distance > 0)
+        .OrderBy(star => star.Distance)
+        .Take(10)
+        .ToList();
+}
+```
+
+The method reuses the existing `HasValidCoordinates()` validation method. It does not add another star model or change the CSV-loading implementation.
+
+**Developer Review and Implementation**
+
+The method was integrated into `MainWindow.xaml.cs`. It is called after the CSV catalogue has been loaded, so it operates on the existing `_stars` collection. The nearest-star list is then assigned as the source for the interface list control.
+
+**Testing**
+
+The implementation built successfully in Visual Studio.
+
+**Outcome**
+
+The application can identify and store the ten closest valid catalogue stars to Sol, ordered by their recorded distance.
+
+### 1.14.2 Displaying the nearest stars in the interface
+
+**AI Prompt**
+
+```text
+The code that identifies the ten nearest stars to Sol has been added and builds successfully. Add a simple list to the existing WPF interface to display those stars and their distances in light-years. Use the existing LocalStarsListBox control and the _localStars collection. Keep the change focused and preserve the existing viewport and controls.
+```
+
+**AI Response – Implementation**
+
+ChatGPT recommended assigning the list to the existing WPF `ListBox` after loading the stars:
+
+```csharp
+// Identify the 10 nearest stars to Sol.
+LoadLocalStars();
+
+// Display the nearest 10 stars in the interface.
+LocalStarsListBox.ItemsSource = _localStars;
+```
+
+The XAML list was configured to show each star's name and distance. The data remained in the existing `Star` objects; no duplicate display model was introduced.
+
+**Developer Review and Testing**
+
+The list was integrated into the existing right-hand interface panel. The project built successfully, and the nearest-star list was available for selection.
+
+**Outcome**
+
+The ten nearest stars are presented in the application interface with their distances, providing the user with a set of nearby navigation targets.
+
+### 1.14.3 Selecting a star and animating the camera towards it
+
+**AI Prompt**
+
+```text
+Add selection handling for the nearest-star ListBox. When the user selects a Star, animate the existing PerspectiveCamera towards that star. Use the star's X, Y and Z coordinates, check for a null camera and valid coordinates, and preserve the existing camera animation approach using Point3DAnimation and Vector3DAnimation. Do not change the dust animation or star rendering.
+```
+
+**AI Response – Event handling**
+
+ChatGPT recommended subscribing to the list's `SelectionChanged` event in the window constructor:
+
+```csharp
+LocalStarsListBox.SelectionChanged +=
+    LocalStarsListBox_SelectionChanged;
+```
+
+The event handler checks that the camera exists and that the selected item is a `Star`, then starts the camera animation:
+
+```csharp
+private void LocalStarsListBox_SelectionChanged(
+    object sender,
+    SelectionChangedEventArgs e)
+{
+    if (_camera == null)
+        return;
+
+    if (LocalStarsListBox.SelectedItem is not Star selectedStar)
+        return;
+
+    AnimateCameraTowardsStar(selectedStar);
+}
+```
+
+**AI Response – Camera animation approach**
+
+The camera target is created from the selected star's coordinates. The direction from the current camera position to the star is normalised, and the final camera position is placed three coordinate units away from the target. The camera's final look direction points directly at the star. The position and look direction are animated over three seconds using the WPF animation classes already used by the application.
+
+The key calculations are:
+
+```csharp
+Point3D targetPosition = new Point3D(
+    selectedStar.X,
+    selectedStar.Y,
+    selectedStar.Z);
+
+Vector3D directionToStar = new Vector3D(
+    targetPosition.X - _camera.Position.X,
+    targetPosition.Y - _camera.Position.Y,
+    targetPosition.Z - _camera.Position.Z);
+
+directionToStar.Normalize();
+
+Point3D finalPosition =
+    targetPosition - directionToStar * 3.0;
+
+Vector3D finalLookDirection = new Vector3D(
+    targetPosition.X - finalPosition.X,
+    targetPosition.Y - finalPosition.Y,
+    targetPosition.Z - finalPosition.Z);
+```
+
+The implementation uses `Point3DAnimation` for `PerspectiveCamera.PositionProperty` and `Vector3DAnimation` for `PerspectiveCamera.LookDirectionProperty`, with a three-second duration and `FillBehavior.Stop`.
+
+**Developer Review and Testing**
+
+The selection handler and animation method were integrated into the existing `MainWindow.xaml.cs`. The project built successfully. The user confirmed that the build completed without errors.
+
+**Outcome**
+
+Selecting an entry in the nearest-star list initiates a smooth camera movement towards that star while retaining the existing camera and viewport architecture.
+
+### 1.14.4 Investigating a star disappearing during close zoom
+
+After testing star navigation, the user reported that the selected star and its name disappeared when zooming in too far.
+
+**Original AI Prompt**
+
+```text
+When I zoom in too much, the star and its name disappear. Help me investigate and correct this without changing the existing star rendering, labels, camera animation or dust animation.
+```
+
+**AI Response – Initial suggestion**
+
+ChatGPT first suggested reducing the camera's near clipping distance:
+
+```csharp
+_camera.NearPlaneDistance = 0.01;
+```
+
+This setting was added after obtaining the `PerspectiveCamera` from `viewport.Camera`. The user tested the change and reported that the star still disappeared when zooming in too far. Therefore, the near-plane adjustment alone did not resolve the observed behaviour.
+
+**Developer Review**
+
+The failed test showed that changing the near clipping distance was insufficient. The camera's zoom behaviour needed to be controlled rather than relying only on the clipping plane.
+
+### 1.14.5 Adding controlled mouse-wheel zoom
+
+**Follow-up AI Prompt**
+
+```text
+The near-plane adjustment did not solve the problem. Please revise my complete current MainWindow.xaml.cs so that mouse-wheel zoom cannot move the camera through the point it is looking at. Preserve zoom in and zoom out, the existing camera animations, nearest-star selection, star rendering, dust animation and keyboard navigation. Keep the change focused and use standard WPF camera properties.
+```
+
+**AI Response – Implementation**
+
+ChatGPT proposed handling the viewport's `PreviewMouseWheel` event and calculating the current look-at point from the camera position and look direction. It then applies a zoom factor and enforces a minimum distance of 0.5 coordinate units from that look-at point.
+
+The event subscription added to the constructor is:
+
+```csharp
+viewport.PreviewMouseWheel +=
+    Viewport_PreviewMouseWheel;
+```
+
+The main calculations in the handler are:
+
+```csharp
+Vector3D lookDirection = _camera.LookDirection;
+double currentDistance = lookDirection.Length;
+
+Point3D lookAtPoint =
+    _camera.Position + lookDirection;
+
+double zoomFactor = Math.Pow(
+    0.8,
+    e.Delta / 120.0);
+
+double newDistance = currentDistance * zoomFactor;
+
+newDistance = Math.Max(
+    MinimumZoomDistance,
+    newDistance);
+
+lookDirection.Normalize();
+
+Point3D newPosition =
+    lookAtPoint - lookDirection * newDistance;
+
+_camera.Position = newPosition;
+_camera.LookDirection =
+    lookDirection * newDistance;
+
+e.Handled = true;
+```
+
+A class-level constant defines the minimum distance:
+
+```csharp
+private const double MinimumZoomDistance = 0.5;
+```
+
+The handler marks the mouse-wheel event as handled so that the default viewport handler does not apply a second zoom operation.
+
+**Implementation Explanation**
+
+The camera's look-at point is calculated before zooming. The viewing direction is normalised, and the camera position is recalculated along that same direction. The minimum-distance check prevents the camera from moving closer than the configured limit to the look-at point. The look direction is updated to match the new camera-to-target distance.
+
+**Developer Review and Testing**
+
+The complete revised `MainWindow.xaml.cs` was supplied with the new zoom handler while retaining the existing star catalogue, nearest-star list, selection animation, initial camera animation, dust movement and keyboard navigation. The user reported the following Visual Studio build result:
+
+```text
+Build started at 7:13 PM...
+========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
+========== Build completed at 7:13 PM and took 00.749 seconds ==========
+```
+
+This output confirms that the solution built successfully with no failed projects. A separate detailed runtime confirmation of the minimum zoom behaviour has not yet been recorded in this log.
+
+**Outcome**
+
+The controlled mouse-wheel zoom implementation was integrated and the project built successfully. The change establishes a minimum camera-to-look-at-point distance while retaining both zoom directions in the custom handler.
+
+### 1.14.6 Overall result and reflection
+
+Feature 3.3 now includes the identification of the ten nearest valid stars to Sol, their display in a selectable list, and animated camera navigation towards a selected star. A controlled mouse-wheel handler was also added after the initial near-plane adjustment failed to resolve the excessive-zoom issue.
+
+This work was completed incrementally in the existing `MainWindow.xaml.cs`. The implementation reused the existing `Star` model, `PerspectiveCamera`, WPF animation classes and HelixToolkit viewport rather than introducing new data models or dependencies. The build was checked after the changes, and Visual Studio reported zero failed projects.
+
+The process demonstrated the importance of testing an initial fix rather than assuming it solved the problem. The near-plane adjustment did not resolve the disappearance, so the zoom behaviour was investigated and a minimum zoom distance was introduced. The code was kept focused on the camera and did not replace the existing dust or star-rendering implementation.
+
+**Feature 3.3 status:** Nearest-star identification, list display, selection and camera animation implemented; controlled zoom code integrated and build successful. Runtime verification of the minimum zoom limit remains to be recorded.
+
+---
