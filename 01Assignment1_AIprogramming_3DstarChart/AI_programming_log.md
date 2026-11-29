@@ -2927,3 +2927,401 @@ The process demonstrated the importance of testing an initial fix rather than as
 **Feature 3.3 status:** Nearest-star identification, list display, selection and camera animation implemented; controlled zoom code integrated and build successful. Runtime verification of the minimum zoom limit remains to be recorded.
 
 ---
+
+## 1.14 Feature 3.3 – Nearest-Star Navigation, Camera Movement and Navigation Details
+
+### Feature objective
+
+The purpose of Feature 3.3 was to let the user navigate from the initial star system to nearby stars. The work extended the existing `StellarExplorer1` application rather than replacing its existing 3D viewport, star rendering, camera animation, keyboard/mouse navigation or dust animation.
+
+The implementation was developed in small steps and tested in Visual Studio after changes. The existing `Star` class and loaded star catalogue were reused. The prompt blocks below are faithful reconstructions of the requests from the conversation, not claims of word-for-word transcript quotations; the implementation details and test results are recorded from the development history.
+
+### 1.14.1 Finding the ten nearest stars to Sol
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+Move on to the next part of Feature 3. I want to identify the 10 nearest stars to Sol using the existing star catalogue. Keep the existing project structure and working features intact.
+```
+
+**AI response and implementation**
+
+The assistant reviewed the existing data model and recommended using the already-loaded star collection. The implementation:
+
+- Excludes Sol itself.
+- Excludes stars with invalid or missing coordinates.
+- Excludes stars whose distance is not a finite positive value.
+- Sorts the remaining stars by `Distance`, in ascending order.
+- Takes the first ten entries.
+
+A field was added to `MainWindow.xaml.cs`:
+
+```csharp
+private List<Star> _localStars = new List<Star>();
+```
+
+The method used the existing `Star` properties rather than introducing a new model:
+
+```csharp
+private void LoadLocalStars()
+{
+    _localStars = _stars
+        .Where(star =>
+            star.Id != 0 &&
+            HasValidCoordinates(star) &&
+            double.IsFinite(star.Distance) &&
+            star.Distance > 0)
+        .OrderBy(star => star.Distance)
+        .Take(10)
+        .ToList();
+}
+```
+
+The method was called after the catalogue had been loaded. The code therefore reused `_stars` and the existing coordinate-validation logic; it did not change CSV parsing or the `Star` class.
+
+**Developer action and test**
+
+The user integrated the revised `MainWindow.xaml.cs` and built the project. The nearest-star identification step built successfully.
+
+**Outcome**
+
+The application had a collection containing the ten nearest valid stars to Sol, ordered by their catalogue distance.
+
+### 1.14.2 Showing the nearest stars in the WPF interface
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+Now display the 10 nearest stars in the existing interface. Show each star's name and distance in light-years. Keep the existing 3D viewport and controls.
+```
+
+**AI response and implementation**
+
+The assistant recommended using a WPF `ListBox` in the existing right-hand panel. The XAML control was named `LocalStarsListBox`. Its item template displayed the star name and distance.
+
+After `LoadLocalStars()` was called, the list was connected to the collection:
+
+```csharp
+// Identify the 10 nearest stars to Sol.
+LoadLocalStars();
+
+// Display the nearest 10 stars in the interface.
+LocalStarsListBox.ItemsSource = _localStars;
+```
+
+This approach bound the existing `Star` objects directly to the list rather than creating a second collection of display-only objects.
+
+**Developer action and test**
+
+The user added the list to the existing interface and built the project successfully. The list appeared in the right-hand panel with star names and distances.
+
+**Outcome**
+
+The ten nearest stars could be viewed in the application and were available as selectable navigation targets.
+
+### 1.14.3 Selecting a star and animating the camera towards it
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+Implement the next step so that I can select a star from the nearest-stars list. When I select a star, animate the existing camera towards that star. Preserve the existing camera and dust animations and the rest of the application.
+```
+
+The user then provided the current `MainWindow.xaml.cs` and requested a revised complete version so that the new code could be integrated without losing existing functionality.
+
+**AI response – selection event**
+
+The assistant used the existing `LocalStarsListBox` and added a `SelectionChanged` handler. The handler checks that the camera is available and that the selected item is a `Star` before starting navigation:
+
+```csharp
+private void LocalStarsListBox_SelectionChanged(
+    object sender,
+    SelectionChangedEventArgs e)
+{
+    if (_camera == null)
+        return;
+
+    if (LocalStarsListBox.SelectedItem is not Star selectedStar)
+        return;
+
+    AnimateCameraTowardsStar(selectedStar);
+}
+```
+
+**AI response – camera movement**
+
+The assistant added `AnimateCameraTowardsStar(Star selectedStar)`. It uses the selected star's `X`, `Y` and `Z` coordinates to create the target `Point3D`. It calculates a direction from the camera to the target, normalises that direction and places the final camera position three coordinate units away from the star.
+
+The camera's final look direction points towards the selected star. The existing WPF animation approach was reused: `Point3DAnimation` animates the camera position and `Vector3DAnimation` animates its look direction. The movement takes approximately three seconds and uses easing for a smooth transition. The implementation does not replace the initial camera animation or the dust-rendering code.
+
+**Developer action and test**
+
+The user built the application at 7:00 PM and reported:
+
+```text
+Build started at 7:00 PM...
+1>------ Build started: Project: StellarExplorer1, Configuration: Debug Any CPU ------
+...
+========== Build: 1 succeeded, 0 failed, 0 up-to-date, 0 skipped ==========
+```
+
+The user confirmed that the build succeeded. During runtime testing, the user noticed that the selected star and its name disappeared when zooming in too far. This became the next issue to investigate.
+
+**Outcome**
+
+Selecting a star initiated camera animation towards its 3D catalogue position. Runtime testing also identified an excessive-zoom issue that required a separate correction.
+
+### 1.14.4 Investigating the star and label disappearing during close zoom
+
+**User report / prompt**
+
+```text
+When I zoom in too much, the star and its name disappear.
+```
+
+**AI response – first attempted correction**
+
+The assistant suggested reducing the camera's near clipping distance:
+
+```csharp
+_camera.NearPlaneDistance = 0.01;
+```
+
+The intention was to allow objects closer to the camera to remain inside the camera's visible clipping range.
+
+**Developer action and test**
+
+The user applied the change and tested the application. The user reported that the star could still disappear when zooming in too far. The near-plane adjustment therefore did not solve the actual problem.
+
+**Review**
+
+The test showed that changing the near clipping distance alone was not sufficient. The zoom operation itself needed a lower distance limit so the camera could not move through the point it was viewing.
+
+### 1.14.5 Implementing controlled mouse-wheel zoom
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+The near-plane change did not solve the problem. This is my current MainWindow.xaml.cs. Give me the revised code so that zooming in cannot move the camera through the point it is looking at. Preserve zooming in and out and all existing features.
+```
+
+**AI response – approach**
+
+The assistant supplied a revised complete `MainWindow.xaml.cs` and introduced a custom `PreviewMouseWheel` handler on the viewport. The handler calculates the current look-at point, applies a zoom factor and enforces a minimum camera distance.
+
+The minimum zoom distance was defined as:
+
+```csharp
+private const double MinimumZoomDistance = 0.5;
+```
+
+The viewport event was subscribed in the constructor:
+
+```csharp
+viewport.PreviewMouseWheel += Viewport_PreviewMouseWheel;
+```
+
+The central calculation in the handler was:
+
+```csharp
+Vector3D lookDirection = _camera.LookDirection;
+double currentDistance = lookDirection.Length;
+
+Point3D lookAtPoint =
+    _camera.Position + lookDirection;
+
+double zoomFactor = Math.Pow(
+    0.8,
+    e.Delta / 120.0);
+
+double newDistance = currentDistance * zoomFactor;
+
+newDistance = Math.Max(
+    MinimumZoomDistance,
+    newDistance);
+
+lookDirection.Normalize();
+
+Point3D newPosition =
+    lookAtPoint - lookDirection * newDistance;
+
+_camera.Position = newPosition;
+_camera.LookDirection =
+    lookDirection * newDistance;
+
+e.Handled = true;
+```
+
+The handler preserves the look-at point while moving the camera along its viewing direction. It also marks the mouse-wheel event as handled so the viewport's default wheel handling does not apply another zoom operation.
+
+**Developer action and test**
+
+The user built the revised project and reported:
+
+```text
+Build started at 7:13 PM...
+========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
+========== Build completed at 7:13 PM and took 00.749 seconds ==========
+```
+
+The build reported no failures. The user then confirmed that the change worked.
+
+**Outcome**
+
+The custom mouse-wheel zoom handler was integrated while retaining zoom in and zoom out. The earlier near-plane-only attempt was not treated as a successful fix; the controlled zoom implementation was the subsequent correction.
+
+### 1.14.6 Calculating distance, bearing and path for the selected star
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+Next, implement the navigation calculations for a selected star. I need to display its distance in light-years, bearing in degrees and path in degrees. Use the star's existing X, Y and Z coordinates and its Distance property.
+```
+
+**AI response – calculation method**
+
+The assistant recommended a dedicated method returning the three navigation values:
+
+```csharp
+private (double Distance, double Bearing, double Path)
+    CalculateNavigationDetails(Star star)
+{
+    double horizontalDistance = Math.Sqrt(
+        star.X * star.X + star.Z * star.Z);
+
+    double bearing = Math.Atan2(
+        star.X, star.Z) * (180.0 / Math.PI);
+
+    bearing = (bearing + 360.0) % 360.0;
+
+    double path = Math.Atan2(
+        star.Y, horizontalDistance) * (180.0 / Math.PI);
+
+    return (star.Distance, bearing, path);
+}
+```
+
+**Explanation of the calculations**
+
+- **Distance:** Uses the star's existing `Distance` property, which is displayed in light-years.
+- **Bearing:** Uses the X and Z coordinates as the horizontal plane. `Math.Atan2(star.X, star.Z)` calculates the horizontal angle in radians; multiplying by `180 / PI` converts it to degrees. Adding 360 and applying modulo 360 normalises the result to the range from 0° to less than 360°.
+- **Path:** Uses the Y coordinate as the vertical component and the horizontal distance in the XZ plane. `Math.Atan2(star.Y, horizontalDistance)` calculates the vertical angle relative to the horizontal plane, in degrees.
+
+The bearing convention in this implementation is measured from the positive Z direction towards the X direction. It is a coordinate-system bearing; it should not be described as a geographic compass bearing unless the application's coordinate orientation is separately established.
+
+**Developer action and test**
+
+The user added the calculation method to `MainWindow.xaml.cs` and reported a successful build at 7:49 PM:
+
+```text
+Build started at 7:49 PM...
+========== Build: 1 succeeded, 0 failed, 0 up-to-date, 0 skipped ==========
+```
+
+**Outcome**
+
+The project compiled with the navigation calculation method in place. The next step was to add the corresponding information to the interface.
+
+### 1.14.7 Adding the Navigation Details panel
+
+**User prompt (faithful reconstruction of the request in the development conversation)**
+
+```text
+Now add a Navigation Details section to the existing right-hand panel. It should show the selected star's name, distance, bearing and path. Keep the existing nearest-stars list.
+```
+
+**AI response – XAML interface**
+
+The assistant revised the existing XAML panel, keeping the `LocalStarsListBox` and adding text blocks for the selected star and its navigation values:
+
+- `SelectedStarNameTextBlock` – initially displays `No star selected`.
+- `DistanceTextBlock` – initially displays `Distance: -- LY`.
+- `BearingTextBlock` – initially displays `Bearing: --°`.
+- `PathTextBlock` – initially displays `Path: --°`.
+
+The user integrated the XAML change and reported a successful build at 7:51 PM:
+
+```text
+Build started at 7:51 PM...
+========== Build: 1 succeeded, 0 failed, 0 up-to-date, 0 skipped ==========
+```
+
+**AI response – connecting selection to the details**
+
+The assistant then revised `LocalStarsListBox_SelectionChanged` so selecting a star both updates the navigation panel and starts the camera animation:
+
+```csharp
+private void LocalStarsListBox_SelectionChanged(
+    object sender,
+    SelectionChangedEventArgs e)
+{
+    if (_camera == null)
+        return;
+
+    if (LocalStarsListBox.SelectedItem is not Star selectedStar)
+        return;
+
+    var navigation = CalculateNavigationDetails(selectedStar);
+
+    SelectedStarNameTextBlock.Text = selectedStar.Name;
+    DistanceTextBlock.Text =
+        $"Distance: {navigation.Distance:F2} LY";
+    BearingTextBlock.Text =
+        $"Bearing: {navigation.Bearing:F2}°";
+    PathTextBlock.Text =
+        $"Path: {navigation.Path:F2}°";
+
+    AnimateCameraTowardsStar(selectedStar);
+}
+```
+
+The user provided the current complete `MainWindow.xaml.cs` and requested the revised complete file. The assistant returned the full file with the selection update integrated into the existing implementation, rather than asking the user to replace the project with a new architecture.
+
+**Developer action and test**
+
+The user built the project at 8:02 PM and supplied the following result:
+
+```text
+Build started at 8:02 PM...
+========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
+========== Build completed at 8:02 PM and took 01.056 seconds ==========
+```
+
+The application was then run. The user's screenshot showed the nearest-star list and the Navigation Details panel. With `Lalande 21185` selected, the interface displayed:
+
+```text
+Selected Star: Lalande 21185
+Distance: 2.55 LY
+Bearing: 306.81°
+Path: 11.42°
+```
+
+The user subsequently selected another star and confirmed that the displayed navigation details updated and the camera animated towards the newly selected star.
+
+**Outcome**
+
+The selected-star details panel was connected to the existing selection event. Selecting a different star updates its name, distance, bearing and path, and triggers the camera animation.
+
+### 1.14.8 Overall result and reflection
+
+Feature 3.3 developed from a nearest-star data query into a working navigation workflow:
+
+1. The application identifies the ten nearest valid stars to Sol, excluding Sol.
+2. The nearest stars are displayed in the right-hand `LocalStarsListBox` with their distances.
+3. Selecting a list item starts a smooth camera animation towards that star.
+4. The excessive-zoom issue was investigated. The first near-plane adjustment did not solve it; a custom mouse-wheel handler with a minimum zoom distance was then integrated.
+5. A calculation method supplies the selected star's distance, bearing and path.
+6. The Navigation Details panel displays the selected star and updates when the selection changes.
+
+The implementation reused the existing star catalogue, `Star` model, `PerspectiveCamera`, WPF animation classes and HelixToolkit viewport. The existing dust animation and star-rendering features were retained.
+
+**Final testing status**
+
+- Nearest-star identification and list display: implemented and build-tested.
+- Star selection and camera animation: build-tested and confirmed working during runtime.
+- Controlled mouse-wheel zoom: integrated; the user confirmed that the change worked.
+- Distance, bearing and path calculations: build-tested.
+- Navigation Details panel: build-tested and visually confirmed in the supplied screenshot.
+- Changing the selected star: user confirmed that the details update and the camera animates towards the newly selected star.
+
+**Feature 3.3 status:** The nearest-star navigation workflow and selected-star navigation details are implemented and confirmed working by the user.
