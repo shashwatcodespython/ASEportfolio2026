@@ -2314,31 +2314,338 @@ Feature 3.1 was implemented and tested. The initial view now animates smoothly t
 
 This task involved several rounds of prompt refinement and code review. The AI assistant repeatedly generated incorrect geometry, used nonexistent model properties, selected incompatible animation classes, and introduced unnecessary changes into the startup method. I compared the generated suggestions with the actual `Star` model and standard WPF APIs, corrected the point/vector calculations, and kept the startup method limited to scheduling the existing animation. Testing also revealed that the animation affected later mouse-wheel zoom. Investigating WPF animation clock behaviour led to the `FillBehavior.Stop` solution, with the camera's base values set to the final position and direction before the animation began. This process helped me understand 3D vector geometry, WPF dependency-property animations, dispatcher priorities, animation fill behaviour and the importance of testing the interaction between new features and existing controls.
 
+## 1.13 Feature 3.2 – Continuous Dust Movement and Particle Recycling
+
+| **Item** | **Details** |
+|---|---|
+| **Feature** | Feature 3 – 3D Movement |
+| **Task** | Generate a scattered dust field, animate particles continuously towards the camera, recycle particles, and clean up the rendering event when the window closes |
+| **AI system** | ChatGPT GPT-6 |
+| **AI integration** | ChatGPT-assisted development and incremental code review |
+| **Framework** | WPF with .NET 10 |
+| **Library** | HelixToolkit.Wpf 3.1.2 |
+| **File** | `MainWindow.xaml.cs` |
+| **Purpose** | Create a continuous slow-speed travel illusion while retaining the existing star chart and camera controls. |
+
+### 1.13.1 Choosing an implementation approach
+
+Feature 3.2 was developed incrementally with ChatGPT rather than using the earlier AI Studio/Llama workflow. The existing `HelixViewport3D` and camera animation were retained. `PointsVisual3D` was selected to represent the dust particles. This avoided introducing a separate particle-system API and allowed the implementation to use the HelixToolkit visual already used elsewhere in the project.
+
+The implementation was divided into small steps so that each change could be built and tested before continuing:
+
+1. Add dust-animation state fields.
+2. Subscribe to WPF rendering events and add a frame handler without moving particles yet.
+3. Move particles towards the camera and recycle them when they approach it.
+4. Unsubscribe from the rendering event when the window closes.
+
+### 1.13.2 Step 1 – Add dust animation state fields
+
+**AI Prompt**
+
+```text
+Let's implement continuous dust particle movement for Feature 3.2, incrementally, while preserving the currently working static dust implementation.
+```
+
+**AI Response – Implementation direction**
+
+ChatGPT recommended keeping the existing static `PointsVisual3D` dust implementation intact and adding only the state required for a later animation step. The following fields were added to `MainWindow`:
+
+```csharp
+// Dust animation state.
+private bool _isDustAnimationRunning = false;
+
+private DateTime _lastDustUpdateTime;
+
+// Controls how quickly dust particles move towards the camera.
+private const double DustMovementSpeed = 2.0;
+```
+
+**Developer Review and Testing**
+
+These fields represent whether the animation is running, the time of the previous update, and the movement speed. At this stage the fields were not yet used, so Visual Studio reported expected unused-field warnings. The project built successfully with one project up-to-date and no failed projects.
+
+**Outcome**
+
+The animation state was added without changing the appearance or behaviour of the existing static dust field.
+
+### 1.13.3 Step 2 – Subscribe to rendering events and add the frame handler
+
+**AI Prompt**
+
+```text
+The Step 1 code builds successfully. Continue to Step 2 and add the rendering event subscription and a frame-update handler, but do not implement particle movement yet. Preserve the existing static dust implementation.
+```
+
+**AI Response – Generated implementation**
+
+ChatGPT instructed that, after adding the dust visual to the viewport in `InitializeDustVisual()`, the application should record the initial update time, subscribe to `CompositionTarget.Rendering`, and mark the animation as running:
+
+```csharp
+// Record the initial time for dust animation.
+_lastDustUpdateTime = DateTime.Now;
+
+// Start listening for viewport rendering events.
+CompositionTarget.Rendering += DustAnimation_Rendering;
+
+_isDustAnimationRunning = true;
+```
+
+A rendering handler was added. In this step it only calculated elapsed time and rejected invalid or unusually long frame intervals; particle movement was deliberately deferred:
+
+```csharp
+// Handles each rendering frame for the dust animation.
+private void DustAnimation_Rendering(object? sender, EventArgs e)
+{
+    if (!_isDustAnimationRunning ||
+        _dustVisual == null ||
+        _camera == null)
+    {
+        return;
+    }
+
+    // Calculate elapsed time since the previous frame.
+    DateTime currentTime = DateTime.Now;
+
+    double elapsedSeconds =
+        (currentTime - _lastDustUpdateTime).TotalSeconds;
+
+    _lastDustUpdateTime = currentTime;
+
+    // Ignore unusually large time intervals.
+    if (elapsedSeconds <= 0 || elapsedSeconds > 0.1)
+    {
+        return;
+    }
+
+    // Particle movement was added in the next implementation step.
+}
+```
+
+**Developer Review and Testing**
+
+The event subscription was placed after the dust visual had been added to the viewport. The handler checked that the animation, dust visual and camera were available before proceeding. The code built successfully in Visual Studio.
+
+**Outcome**
+
+The application was now receiving rendering-frame notifications, but the static particles had not yet been moved. Keeping movement out of this step made it easier to isolate and test the event setup.
+
+### 1.13.4 Step 3 – Implement continuous movement and particle recycling
+
+**AI Prompt**
+
+```text
+The Step 2 code builds successfully. Continue to Step 3 and implement continuous dust movement and particle recycling.
+```
+
+**AI Response – Generated implementation**
+
+ChatGPT supplied a replacement for `DustAnimation_Rendering()`. The handler obtains the camera's current forward, right and up directions, normalises these vectors, calculates the movement for the elapsed frame time, and updates each existing point.
+
+Particles move towards the camera by subtracting the forward vector multiplied by the movement distance. The handler measures each particle's distance in front of the camera using a dot product. When the distance reaches 1.5 units or less, that particle is repositioned farther ahead with new random horizontal and vertical offsets.
+
+The implemented method was:
+
+```csharp
+// Handles each rendering frame for the dust animation.
+private void DustAnimation_Rendering(object? sender, EventArgs e)
+{
+    if (!_isDustAnimationRunning ||
+        _dustVisual == null ||
+        _camera == null)
+    {
+        return;
+    }
+
+    // Calculate elapsed time since the previous frame.
+    DateTime currentTime = DateTime.Now;
+
+    double elapsedSeconds =
+        (currentTime - _lastDustUpdateTime).TotalSeconds;
+
+    _lastDustUpdateTime = currentTime;
+
+    // Ignore unusually large time intervals.
+    if (elapsedSeconds <= 0 || elapsedSeconds > 0.1)
+    {
+        return;
+    }
+
+    // Get the camera's current viewing direction.
+    Vector3D forward = _camera.LookDirection;
+    Vector3D up = _camera.UpDirection;
+
+    if (forward.LengthSquared < 0.000001 ||
+        up.LengthSquared < 0.000001)
+    {
+        return;
+    }
+
+    forward.Normalize();
+    up.Normalize();
+
+    // Calculate the camera's right direction.
+    Vector3D right = Vector3D.CrossProduct(forward, up);
+
+    if (right.LengthSquared < 0.000001)
+        return;
+
+    right.Normalize();
+
+    // Recalculate the up direction to maintain perpendicular axes.
+    up = Vector3D.CrossProduct(right, forward);
+    up.Normalize();
+
+    // Calculate movement distance for this rendering frame.
+    double movementDistance = DustMovementSpeed * elapsedSeconds;
+
+    // Update every dust particle.
+    for (int i = 0; i < _dustVisual.Points.Count; i++)
+    {
+        Point3D particlePosition = _dustVisual.Points[i];
+
+        // Move the particle towards the camera.
+        particlePosition -= forward * movementDistance;
+
+        // Calculate the particle's distance in front of the camera.
+        Vector3D cameraToParticle =
+            particlePosition - _camera.Position;
+
+        double distanceInFront =
+            Vector3D.DotProduct(cameraToParticle, forward);
+
+        // Recycle particles that have reached the camera.
+        if (distanceInFront <= 1.5)
+        {
+            // Place the particle farther ahead.
+            double newDistance =
+                25 + Random.Shared.NextDouble() * 10;
+
+            // Generate a new random horizontal offset.
+            double horizontalSpread = newDistance * 0.8;
+
+            double horizontalOffset =
+                (Random.Shared.NextDouble() - 0.5) *
+                2 * horizontalSpread;
+
+            // Generate a new random vertical offset.
+            double verticalSpread = newDistance * 0.45;
+
+            double verticalOffset =
+                (Random.Shared.NextDouble() - 0.5) *
+                2 * verticalSpread;
+
+            // Calculate the particle's new position.
+            particlePosition =
+                _camera.Position +
+                forward * newDistance +
+                right * horizontalOffset +
+                up * verticalOffset;
+        }
+
+        // Update the particle in the visual collection.
+        _dustVisual.Points[i] = particlePosition;
+    }
+}
+```
+
+**Implementation explanation**
+
+- `CompositionTarget.Rendering` provides repeated rendering notifications while the WPF window is being rendered.
+- Elapsed time is used so that movement is based on time rather than assuming a fixed frame rate.
+- `DustMovementSpeed` controls the speed of the dust movement.
+- The camera's current direction vectors define the local coordinate basis used for movement and particle placement.
+- Each point is updated in the existing `Points` collection. Particles are recycled rather than repeatedly allocated or removed.
+- `Random.Shared` supplies new offsets and distances when a particle is recycled.
+
+**Developer Review and Testing**
+
+The complete revised method was integrated into the existing `MainWindow.xaml.cs`. The existing `InitializeDustVisual()` method and the 200-particle scattered initial distribution were preserved.
+
+The Visual Studio build output was:
+
+```text
+Build started at 5:59 PM...
+========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
+========== Build completed at 5:59 PM and took 00.619 seconds ==========
+```
+
+The user then ran the application and confirmed that the dust moved continuously and recycled correctly. The initial camera animation and mouse-wheel zoom were also retained.
+
+**Outcome**
+
+Continuous dust movement and particle recycling were implemented and visually verified. The dust field now supports the intended slow-speed travel illusion.
+
+### 1.13.5 Step 4 – Clean up the rendering event when the window closes
+
+**AI Prompt**
+
+```text
+The dust movement and particle recycling are working correctly. Let's proceed with Step 4 and ensure the rendering event is unsubscribed when the application window closes.
+
+I will provide my current MainWindow.xaml.cs. Please return the complete revised file, preserving the existing camera animation, star catalogue, keyboard navigation, static dust generation, continuous dust movement and particle recycling. Make only the changes required for rendering-event cleanup.
+```
+
+**AI Response – Generated implementation**
+
+ChatGPT recommended subscribing to the window's `Closed` event in the constructor:
+
+```csharp
+// Clean up the dust animation when the window closes.
+Closed += MainWindow_Closed;
+```
+
+It also added the following handler:
+
+```csharp
+// Stops the dust animation and releases its rendering event subscription.
+private void MainWindow_Closed(object? sender, EventArgs e)
+{
+    if (_isDustAnimationRunning)
+    {
+        // Stop updating the dust particles.
+        _isDustAnimationRunning = false;
+
+        // Unsubscribe from the static rendering event.
+        CompositionTarget.Rendering -= DustAnimation_Rendering;
+    }
+}
+```
+
+**Implementation explanation**
+
+`CompositionTarget.Rendering` is a static event. Unsubscribing when the window closes prevents the event from continuing to hold a reference to the window through its event handler. Setting `_isDustAnimationRunning` to `false` also marks the animation as stopped. The cleanup does not remove or change the dust visual while the window is open and does not alter the particle movement logic.
+
+**Developer Review and Testing**
+
+The event handler was added to the existing `MainWindow` class, and the `Closed` subscription was added in the constructor. No changes were made to the camera animation, star rendering, initial dust distribution or recycling calculations.
+
+The Visual Studio build output was:
+
+```text
+Build started at 6:03 PM...
+========== Build: 0 succeeded, 0 failed, 1 up-to-date, 0 skipped ==========
+========== Build completed at 6:03 PM and took 00.521 seconds ==========
+```
+
+The user then confirmed all three runtime checks:
+
+1. The initial camera animation works – **Yes**.
+2. Dust particles move continuously and recycle – **Yes**.
+3. The application closes normally without errors – **Yes**.
+
+**Outcome**
+
+The rendering event cleanup was implemented, built successfully and tested at runtime. The window closes normally, and the continuous dust animation remains functional while the application is running.
+
+### 1.13.6 Overall result and reflection
+
+Feature 3.2's dust animation was implemented in four incremental coding steps after the static dust field had been established. The final implementation preserves the existing 200-particle `PointsVisual3D` field, moves particles towards the camera using elapsed frame time, recycles particles with new random positions, and unsubscribes from the WPF rendering event when the window closes.
+
+The work was built and tested after each implementation stage. The final runtime checks confirmed that the initial camera animation still works, the dust particles move and recycle continuously, mouse-wheel zoom remains available, and the application closes without errors.
+
+Using ChatGPT incrementally helped keep each change focused and made it easier to identify whether a problem came from event setup, particle movement or cleanup. I reviewed the proposed code against the existing WPF and HelixToolkit implementation rather than replacing working parts of the application. Testing was important: a successful build alone could not prove that the particles moved correctly or that the rendering event was cleaned up, so I also ran the application and checked each behaviour. This process improved my understanding of WPF rendering events, elapsed-time-based animation, 3D vector calculations, random particle recycling and event unsubscription.
+
+**Feature 3.2 status:** Implemented, built successfully and runtime tested.
+
 
 ---
-
-Feature 2 – 3D Visualising the Star Chart
-
-2.1 Rendering stars in 3D
-
-2.2 Displaying star names
-
-2.3 Spectral class colours
-
-2.4 Filtering stars without proper names
-
-2.5 Mouse and keyboard navigation
-
-2.6 Testing and debugging
-
----
-
-Feature 3 – 3D Movement
-
-(To be completed)
-
----
-
-Feature 4 – Additional Facilities
-
-(To be completed)
